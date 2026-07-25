@@ -20,16 +20,51 @@ npm run dev                  # backend :5174, frontend :5173
 ```
 
 ## How it's built (phases)
-Backend is built and **API-tested in rounds before the frontend starts** (see [`docs/plans/06-phase-wise-plan.md`](docs/plans/06-phase-wise-plan.md)):
+Backend is built and **API-tested in rounds before the frontend starts** (see [`docs/plans/06-phase-wise-plan.md`](docs/plans/06-phase-wise-plan.md)). Legend: ✅ built + test-round passing · 🚧 built, test round pending · ⏳ stub only (file exists, logic not written yet).
 
-| Phase | What | Status |
-|---|---|---|
-| 1 | Scaffold + DB + Auth | ✅ done — [Round 1 report](docs/testing/round_1_report.md) 12/12 |
-| 2 | Tracks + Enrollment | 🚧 built — Round 2 pending |
-| 3 | Check-ins + Rollover engine + Scheduler | ⏳ |
-| 4 | Scoring + Leaderboard | ⏳ |
-| 5 | Frontend (React) | ⏳ |
-| 6 | Deploy + Mobile (optional) | ⏳ |
+### Phase 1 — Scaffold + DB + Auth — ✅ done ([Round 1 report](docs/testing/round_1_report.md), 12/12)
+| File | Role |
+|---|---|
+| [`server/index.js`](server/index.js) | Express bootstrap: middleware, router mounts, `/api/v1/health`, error handler, `app.listen` |
+| [`server/db.js`](server/db.js) | Opens SQLite (WAL + FK on), creates `users` table |
+| [`server/core/config.js`](server/core/config.js) | Typed env config |
+| [`server/core/auth.js`](server/core/auth.js) | `hashPassword`, `verifyPassword`, `signToken`, `verifyToken` |
+| [`server/middleware/auth.js`](server/middleware/auth.js) | `requireAuth` — verifies the JWT, sets `req.user` |
+| [`server/middleware/error.js`](server/middleware/error.js) | Central error handler → uniform `{error, code}` JSON |
+| [`server/routes/auth.js`](server/routes/auth.js) | `register`, `login`, `me` |
+
+### Phase 2 — Tracks + Enrollment — 🚧 built, Round 2 pending
+| File | Role |
+|---|---|
+| [`server/engine/phases.js`](server/engine/phases.js) | Pure phase/grace math: `phaseForDay`, `graceFor`, `phaseDayRange`, `tasksForTrack` |
+| [`server/routes/tracks.js`](server/routes/tracks.js) | `listTracks` — the 4 track options + phase/grace config |
+| [`server/routes/enrollments.js`](server/routes/enrollments.js) | `enroll` (track/routineMode/restDays validation, cooldown + active-run checks) + `getMyEnrollment` (derived state) |
+| `server/db.js` *(extended)* | Adds `enrollments` + `checkins` tables, incl. the partial-unique "one active run" index |
+
+### Phase 3 — Check-ins + Rollover engine + Scheduler — ⏳ stub only
+| File | Role (planned) |
+|---|---|
+| [`server/routes/checkins.js`](server/routes/checkins.js) | `submitCheckin`, `getCheckins` |
+| [`server/services/rollover.js`](server/services/rollover.js) | `runRollover` / `processEnrollment` — the nightly state machine |
+| [`server/workers/scheduler.js`](server/workers/scheduler.js) | `node-cron` job → `runRollover` |
+
+### Phase 4 — Scoring + Leaderboard — ⏳ stub only
+| File | Role (planned) |
+|---|---|
+| [`server/services/scoring.js`](server/services/scoring.js) | `standingForRun`, `complianceRate`, `compliantDays` |
+| [`server/routes/leaderboard.js`](server/routes/leaderboard.js) | `getLeaderboard` — per-track ranking |
+
+### Phase 5 — Frontend (React) — ⏳ stub only
+| File | Role (planned) |
+|---|---|
+| `web/src/main.jsx`, `App.jsx`, `index.css` | Mount, router + guards, theme |
+| `web/src/lib/{api,constants,utils}.js` | API client, constants, helpers |
+| `web/src/context/AuthContext.jsx` | JWT + current user |
+| `web/src/pages/{Login,Register,Enroll,Dashboard,Leaderboard}.jsx` | The 5 pages |
+| `web/src/components/{Nav,PhaseProgress,CheckInWidget,LeaderboardTable}.jsx` + `components/ui/*` | Shared components + UI primitives |
+
+### Phase 6 — Deploy + Mobile (optional, post-web) — ⏳ not started
+No files yet — see [`01-architecture-decisions.md §5`](docs/plans/01-architecture-decisions.md).
 
 ## Project structure
 See [`docs/plans/07-project-structure.md`](docs/plans/07-project-structure.md). In short: `server/` (Express API), `web/` (React app), `docs/plans/` (the full plan pack).
