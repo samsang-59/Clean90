@@ -33,7 +33,7 @@ Backend is built and **API-tested in rounds before the frontend starts** (see [`
 | [`server/middleware/error.js`](server/middleware/error.js) | Central error handler → uniform `{error, code}` JSON |
 | [`server/routes/auth.js`](server/routes/auth.js) | `register`, `login`, `me` |
 
-### Phase 2 — Tracks + Enrollment — 🚧 built, Round 2 pending
+### Phase 2 — Tracks + Enrollment — ✅ done ([Round 2 report](docs/testing/round_2_report.md), 12/12)
 | File | Role |
 |---|---|
 | [`server/engine/phases.js`](server/engine/phases.js) | Pure phase/grace math: `phaseForDay`, `graceFor`, `phaseDayRange`, `tasksForTrack` |
