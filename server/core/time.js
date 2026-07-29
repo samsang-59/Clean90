@@ -8,6 +8,10 @@
 //   isRestDay(enrollment, date)    -> true if date's weekday is in rest_days [Phase 3]
 //   dayIsCompliant(enrollment, day, checkins) -> every EXPECTED task 'done'  [Phase 3]
 import { config } from './config.js';
+import { tasksForTrack } from '../engine/phases.js';
+
+// The 7 weekdays in Date.getUTCDay() order (0=Sunday). Matches the WEEKDAY enum.
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
 // 'en-CA' formats as YYYY-MM-DD, which is exactly our storage format.
 const dateFmt = new Intl.DateTimeFormat('en-CA', {
@@ -31,7 +35,40 @@ export function addDays(date, n) {
   return dt.toISOString().slice(0, 10);
 }
 
-// TODO(Phase 3): the daily-loop helpers, used by check-ins + rollover.
-export function dayNumber(/* startDate, date */) { return 0; }
-export function isRestDay(/* enrollment, date */) { return false; }
-export function dayIsCompliant(/* enrollment, day, checkins */) { return false; }
+// dayNumber(startDate, date) -> which day of the run `date` is (day 1 = start_date).
+// Whole calendar days between the two 'YYYY-MM-DD' strings, + 1. UTC math so DST
+// can't shift a boundary (we're counting dates, not instants).
+export function dayNumber(startDate, date) {
+  const toUTC = (s) => {
+    const [y, m, d] = s.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((toUTC(date) - toUTC(startDate)) / 86400000) + 1;
+}
+
+// isRestDay(enrollment, date) -> true if `date`'s weekday is one of the run's
+// rest_days (workout task excused that day). Food tracks have no rest days.
+export function isRestDay(enrollment, date) {
+  const rest = (enrollment.rest_days || '').split(',').filter(Boolean);
+  if (rest.length === 0) return false;
+  const [y, m, d] = date.split('-').map(Number);
+  const weekday = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  return rest.includes(weekday);
+}
+
+// dayIsCompliant(enrollment, day, checkins) -> was day `day` fully held?
+// Every EXPECTED task must be 'done'. The workout task is NOT expected on a rest
+// day (a 'rest' entry, or the date falling on a rest weekday, excuses it), so a
+// rest day never breaks compliance/streak as long as the other tasks are done.
+export function dayIsCompliant(enrollment, day, checkins) {
+  const date = addDays(enrollment.start_date, day - 1);
+  const byTask = {};
+  for (const c of checkins) if (c.day_number === day) byTask[c.task] = c.status;
+  for (const task of tasksForTrack(enrollment.track)) {
+    if (task === 'workout' && (byTask.workout === 'rest' || isRestDay(enrollment, date))) {
+      continue; // excused
+    }
+    if (byTask[task] !== 'done') return false;
+  }
+  return true;
+}

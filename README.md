@@ -41,18 +41,20 @@ Backend is built and **API-tested in rounds before the frontend starts** (see [`
 | [`server/routes/enrollments.js`](server/routes/enrollments.js) | `enroll` (track/routineMode/restDays validation, cooldown + active-run checks) + `getMyEnrollment` (derived state) |
 | `server/db.js` *(extended)* | Adds `enrollments` + `checkins` tables, incl. the partial-unique "one active run" index |
 
-### Phase 3 — Check-ins + Rollover engine + Scheduler — ⏳ stub only
-| File | Role (planned) |
+### Phase 3 — Check-ins + Rollover engine + Scheduler — ✅ done ([Round 3 report](docs/testing/round_3_report.md), 35/35: 9 HTTP + 26 engine)
+| File | Role |
 |---|---|
-| [`server/routes/checkins.js`](server/routes/checkins.js) | `submitCheckin`, `getCheckins` |
-| [`server/services/rollover.js`](server/services/rollover.js) | `runRollover` / `processEnrollment` — the nightly state machine |
+| [`server/routes/checkins.js`](server/routes/checkins.js) | `submitCheckin` (upsert + per-task grace + elimination), `getCheckins` |
+| [`server/services/rollover.js`](server/services/rollover.js) | `runRollover` / `processEnrollment` — the nightly state machine (auto-off/rest, per-task elimination, streak, completion, idempotent + catch-up) |
 | [`server/workers/scheduler.js`](server/workers/scheduler.js) | `node-cron` job → `runRollover` |
+| `server/core/time.js` *(extended)* | `dayNumber`, `isRestDay`, `dayIsCompliant` — the daily-loop helpers |
 
-### Phase 4 — Scoring + Leaderboard — ⏳ stub only
-| File | Role (planned) |
+### Phase 4 — Scoring + Leaderboard — ✅ done ([Round 4 report](docs/testing/round_4_report.md), 14/14: 8 HTTP + 6 scoring unit)
+| File | Role |
 |---|---|
-| [`server/services/scoring.js`](server/services/scoring.js) | `standingForRun`, `complianceRate`, `compliantDays` |
-| [`server/routes/leaderboard.js`](server/routes/leaderboard.js) | `getLeaderboard` — per-track ranking |
+| [`server/services/scoring.js`](server/services/scoring.js) | `standingForRun`, `complianceRate`, `compliantDays` — current-run standing (compliance% ×1 + phase ×8 + streak ×1.5) |
+| [`server/routes/leaderboard.js`](server/routes/leaderboard.js) | `getLeaderboard` — per-track ranking, compute-on-read, eliminated runs frozen |
+| `server/routes/enrollments.js` *(extended)* | `enrollmentState` now fills `complianceRate` + `standing` via `scoring.js` |
 
 ### Phase 5 — Frontend (React) — ⏳ stub only
 | File | Role (planned) |

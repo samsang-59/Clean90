@@ -17,6 +17,7 @@ import {
   tasksForTrack,
   TOTAL_DAYS,
 } from '../engine/phases.js';
+import { complianceRate, standingForRun } from '../services/scoring.js';
 import { MAX_REST_DAYS } from './tracks.js';
 
 const router = Router();
@@ -74,8 +75,14 @@ function graceForRun(e) {
   return grace;
 }
 
-// EnrollmentState (05-schemas.md). complianceRate/standing land in Phase 4 (scoring).
+// This run's check-ins — needed by scoring to derive complianceRate/standing.
+const checkinsForRun = db.prepare(`SELECT * FROM checkins WHERE enrollment_id = ?`);
+
+// EnrollmentState (05-schemas.md). complianceRate + standing are derived on read
+// (Phase 4, services/scoring.js) from this run's check-ins — same numbers the
+// leaderboard shows for this run.
 export function enrollmentState(e) {
+  const checkins = checkinsForRun.all(e.id);
   return {
     id: e.id,
     track: e.track,
@@ -88,8 +95,8 @@ export function enrollmentState(e) {
     currentStreak: e.current_streak,
     grace: graceForRun(e),
     daysLeft: Math.max(0, TOTAL_DAYS - e.current_day),
-    complianceRate: null, // TODO(Phase 4): services/scoring.js
-    standing: null,       // TODO(Phase 4): services/scoring.js
+    complianceRate: complianceRate(e, checkins),
+    standing: standingForRun(e, checkins),
     cooldownUntil: e.cooldown_until ?? null,
     eliminated: e.status === 'eliminated',
   };
