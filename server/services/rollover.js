@@ -14,41 +14,15 @@
 //      excused and does NOT break the streak).
 //   Idempotency: track last_rollover_date per enrollment; skip days already processed so a
 //   re-run (or overlapping run) never double-counts (see 01-architecture-decisions §2.7).
-import db from '../db.js';
-import { addDays, todayTZ, dayNumber, isRestDay, dayIsCompliant } from '../core/time.js';
-import { tasksForTrack, phaseForDay, phaseDayRange, graceFor } from '../engine/phases.js';
-
-const findAllActive = db.prepare(`SELECT * FROM enrollments WHERE status = 'active'`);
-const getCheckin = db.prepare(
-  `SELECT * FROM checkins WHERE enrollment_id = ? AND day_number = ? AND task = ?`
-);
-// Auto check-in. ON CONFLICT DO NOTHING: a user's own log for the day is never overwritten.
-const insertAuto = db.prepare(`
-  INSERT INTO checkins (enrollment_id, day_number, date, task, status, source)
-  VALUES (?, ?, ?, ?, ?, 'auto')
-  ON CONFLICT(enrollment_id, day_number, task) DO NOTHING
-`);
-const countOffInPhase = db.prepare(`
-  SELECT COUNT(*) AS n FROM checkins
-  WHERE enrollment_id = ? AND task = ? AND status = 'off'
-    AND day_number BETWEEN ? AND ? AND day_number <= ?
-`);
-const allCheckins = db.prepare(`SELECT * FROM checkins WHERE enrollment_id = ?`);
-
-const eliminate = db.prepare(`
-  UPDATE enrollments
-     SET status = 'eliminated', current_day = ?, eliminated_at = ?, cooldown_until = ?, last_rollover_date = ?
-   WHERE id = ?
-`);
-const advance = db.prepare(`
-  UPDATE enrollments
-     SET current_day = ?, current_streak = ?, status = ?, completed_at = ?, last_rollover_date = ?
-   WHERE id = ?
-`);
+import { addDays, todayTZ, dayNumber, isRestDay, computeStreak } from '../core/time.js';
+import { tasksForTrack, phaseForDay, phaseDayRange, graceFor, TOTAL_DAYS } from '../engine/phases.js';
+import * as enrollmentRepository from '../repositories/enrollmentRepository.js';
+import * as checkinRepository from '../repositories/checkinRepository.js';
+import { withTransaction } from '../repositories/transaction.js';
 
 // runRollover(forDate) — the cron entry point. Finalizes every active run up to forDate.
 export async function runRollover(forDate = todayTZ()) {
-  for (const e of findAllActive.all()) {
+  for (const e of enrollmentRepository.findAllActive()) {
     processEnrollment(e, forDate);
   }
 }
@@ -59,7 +33,7 @@ export function processEnrollment(enrollment, forDate = todayTZ()) {
   // Idempotency: this run is already finalized through forDate.
   if (enrollment.last_rollover_date && enrollment.last_rollover_date >= forDate) return;
 
-  const targetDay = Math.min(90, dayNumber(enrollment.start_date, forDate));
+  const targetDay = Math.min(TOTAL_DAYS, dayNumber(enrollment.start_date, forDate));
   if (targetDay < 1) return;
   // First unprocessed day: the day after last_rollover_date, or day 1 for a brand-new run.
   const fromDay = enrollment.last_rollover_date
@@ -68,50 +42,64 @@ export function processEnrollment(enrollment, forDate = todayTZ()) {
 
   const tasks = tasksForTrack(enrollment.track);
 
+  // Each day is finalized in ONE transaction (findings §4): the auto check-ins
+  // for that day and the enrollment row they decide (advance / eliminate,
+  // including last_rollover_date) commit together. A crash mid-day therefore
+  // leaves the run at the last fully finalized day, and the next run picks up
+  // exactly where it stopped — the idempotency guard stays true.
   for (let d = fromDay; d <= targetDay; d++) {
-    const dateOfD = addDays(enrollment.start_date, d - 1);
-
-    // 1. ensure a check-in exists for each task (auto 'off', or 'rest' for an excused workout)
-    for (const task of tasks) {
-      if (!getCheckin.get(enrollment.id, d, task)) {
-        const status = task === 'workout' && isRestDay(enrollment, dateOfD) ? 'rest' : 'off';
-        insertAuto.run(enrollment.id, d, dateOfD, task, status);
-      }
-    }
-
-    // 2/3. per-task grace within day d's phase — any task over budget ends the whole run
-    const phase = phaseForDay(d);
-    const [firstDay, lastDay] = phaseDayRange(phase);
-    const budget = graceFor(phase);
-    let busted = false;
-    for (const task of tasks) {
-      const { n: used } = countOffInPhase.get(enrollment.id, task, firstDay, lastDay, d);
-      if (used > budget) {
-        busted = true;
-        break;
-      }
-    }
-    if (busted) {
-      eliminate.run(d, dateOfD, addDays(dateOfD, 14), dateOfD, enrollment.id);
-      return; // journey over; later days aren't processed
-    }
-
-    // 4/5/6. advance day, recompute streak, complete at day 90
-    const checkins = allCheckins.all(enrollment.id);
-    let streak = 0;
-    for (let k = d; k >= 1; k--) {
-      if (dayIsCompliant(enrollment, k, checkins)) streak++;
-      else break;
-    }
-    const completed = d === 90;
-    advance.run(
-      d,
-      streak,
-      completed ? 'completed' : 'active',
-      completed ? dateOfD : enrollment.completed_at,
-      dateOfD,
-      enrollment.id
-    );
-    if (completed) return;
+    const outcome = withTransaction(() => processDay(enrollment, d, tasks));
+    if (outcome === 'stop') return;
   }
+}
+
+// processDay(enrollment, d, tasks) — one day of the state machine. Runs inside a
+// transaction; returns 'stop' when the run ended (eliminated or completed).
+function processDay(enrollment, d, tasks) {
+  const dateOfD = addDays(enrollment.start_date, d - 1);
+
+  // 1. ensure a check-in exists for each task (auto 'off', or 'rest' for an excused workout)
+  for (const task of tasks) {
+    if (!checkinRepository.findOne(enrollment.id, d, task)) {
+      const status = task === 'workout' && isRestDay(enrollment, dateOfD) ? 'rest' : 'off';
+      checkinRepository.insertAuto(enrollment.id, d, dateOfD, task, status);
+    }
+  }
+
+  // 2/3. per-task grace within day d's phase — any task over budget ends the whole run
+  const phase = phaseForDay(d);
+  const [firstDay, lastDay] = phaseDayRange(phase);
+  const budget = graceFor(phase);
+  let busted = false;
+  for (const task of tasks) {
+    const used = checkinRepository.countOffInPhase(enrollment.id, task, firstDay, lastDay, d);
+    if (used > budget) {
+      busted = true;
+      break;
+    }
+  }
+  if (busted) {
+    enrollmentRepository.eliminateAfterRollover({
+      id: enrollment.id,
+      currentDay: d,
+      eliminatedAt: dateOfD,
+      cooldownUntil: addDays(dateOfD, 14),
+      lastRolloverDate: dateOfD,
+    });
+    return 'stop'; // journey over; later days aren't processed
+  }
+
+  // 4/5/6. advance day, recompute streak, complete at day 90
+  const checkins = checkinRepository.findAllByEnrollmentId(enrollment.id);
+  const streak = computeStreak(enrollment, checkins, d);
+  const completed = d === TOTAL_DAYS;
+  enrollmentRepository.advanceAfterRollover({
+    id: enrollment.id,
+    currentDay: d,
+    currentStreak: streak,
+    status: completed ? 'completed' : 'active',
+    completedAt: completed ? dateOfD : enrollment.completed_at,
+    lastRolloverDate: dateOfD,
+  });
+  return completed ? 'stop' : 'continue';
 }

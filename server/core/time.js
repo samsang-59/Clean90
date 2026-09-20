@@ -2,16 +2,24 @@
 // CRITICAL (02-models §1): all day-boundary / cooldown math uses these, NOT SQLite
 // datetime('now') (which is UTC). Dates are 'YYYY-MM-DD' strings.
 //
+// TIMEZONE RULE (decided, findings §7): the camp runs on ONE shared calendar —
+// config.rolloverTz — for every user worldwide. todayTZ() is therefore "today at
+// camp", not "today where you are". A user far from that timezone can see a
+// check-in land on the neighbouring camp day; that is accepted, because every
+// participant is then judged by the identical day boundary and the nightly
+// rollover has exactly one cutoff to run at. Per-user timezones (users.timezone
+// + per-zone rollover) are explicitly out of scope for v1 — do NOT introduce a
+// second notion of "today" anywhere in the codebase.
+//
 //   todayTZ()                      -> today's date in the server TZ          [Phase 2]
 //   addDays(date, n)               -> date + n days (cooldown = +14)         [Phase 2]
 //   dayNumber(startDate, date)     -> 1 + whole days between                 [Phase 3]
 //   isRestDay(enrollment, date)    -> true if date's weekday is in rest_days [Phase 3]
 //   dayIsCompliant(enrollment, day, checkins) -> every EXPECTED task 'done'  [Phase 3]
 import { config } from './config.js';
-import { tasksForTrack } from '../engine/phases.js';
-
-// The 7 weekdays in Date.getUTCDay() order (0=Sunday). Matches the WEEKDAY enum.
-const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+// WEEKDAYS is in Date.getUTCDay() order (0=Sunday) and is the same list the
+// WEEKDAY validator enum uses — one definition, in the domain engine.
+import { tasksForTrack, WEEKDAYS } from '../engine/phases.js';
 
 // 'en-CA' formats as YYYY-MM-DD, which is exactly our storage format.
 const dateFmt = new Intl.DateTimeFormat('en-CA', {
@@ -71,4 +79,16 @@ export function dayIsCompliant(enrollment, day, checkins) {
     if (byTask[task] !== 'done') return false;
   }
   return true;
+}
+
+// computeStreak(enrollment, checkins, upToDay) -> consecutive fully-compliant
+// days ending at `upToDay` (0 once a non-compliant day is hit). Shared by the
+// check-in submit path and the rollover engine so they can never disagree.
+export function computeStreak(enrollment, checkins, upToDay) {
+  let streak = 0;
+  for (let d = upToDay; d >= 1; d--) {
+    if (dayIsCompliant(enrollment, d, checkins)) streak++;
+    else break;
+  }
+  return streak;
 }

@@ -1,5 +1,81 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* TODO: theme tokens / base styles (Phase 5). */
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: #0a0918;
+    color: #f4f3ff;
+    font-family: 'Space Grotesk', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  * {
+    box-sizing: border-box;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+  }
+  input {
+    font-family: inherit;
+  }
+}
+
+@layer components {
+  /* Reusable surfaces from the handoff (docs/design/README.md). */
+  .ec-card {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+  }
+  .ec-input {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #f4f3ff;
+    outline: none;
+  }
+  .ec-input::placeholder {
+    color: rgba(244, 243, 255, 0.45);
+  }
+  .ec-input:focus {
+    border-color: rgba(198, 255, 61, 0.5);
+  }
+  /* Primary lime CTA. */
+  .ec-btn-primary {
+    background: linear-gradient(145deg, #c6ff3d, #7ce000);
+    color: #101010;
+    border: none;
+    box-shadow: 0 10px 24px -8px rgba(182, 242, 44, 0.5);
+    cursor: pointer;
+    transition: filter 0.15s ease;
+  }
+  .ec-btn-primary:hover {
+    filter: brightness(1.05);
+  }
+  .ec-btn-primary:disabled {
+    filter: saturate(0.4) brightness(0.8);
+    cursor: not-allowed;
+  }
+  /* Outlined secondary. */
+  .ec-btn-ghost {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: rgba(244, 243, 255, 0.7);
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+  .ec-btn-ghost:hover {
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+}
