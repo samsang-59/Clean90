@@ -1,75 +1,96 @@
 # Execution Camp (working name)
 
-A **90-day discipline-transformation platform**. Pick a challenge track — **No Sugar**, **No Junk**, **Workout**, or **ALL** (hardcore) — and work through **9 escalating phases of 10 days**. Each phase shrinks your "grace budget" (allowed off-days) from 5 down to 0; slip past it and you're **eliminated** with a 14-day cooldown. A **global, per-track leaderboard** ranks everyone by a live "current-run standing," turning a private grind into public accountability.
+A **90-day discipline competition**. Pick a challenge track — **No Sugar**, **No Junk**, **Workout**, **Deep Work**, or **ALL** (hardcore) — and try to survive **9 phases of 10 days** while ranked against everyone else running the same track.
 
-> Built the disciplined way: **planned fully before coding.** The complete planning pack lives in [`docs/plans/`](docs/plans/) — requirement analysis, architecture decisions, data model, controllers (Input→Output→Work), routes, schemas, the phase-wise build plan, and the round-based API test plan. The code is a transcription of that plan.
+Each phase shrinks your cheat-day allowance (5 → 4 → 3 → 2 → 1 → 0, and 0 from there on). Exceed the current phase's allowance and you're **eliminated** — restart from Phase 1, Day 0. A **global, per-track leaderboard** ranks players by their **best streak this run**, so consistency beats seniority: a disciplined newcomer can out-streak a sloppy veteran.
+
+> Built plan-first. The complete design pack lives in [`docs/plans/`](docs/plans/) — nine documents taking the product from brainstorm to a locked, layer-by-layer backend design. The code is a transcription of that plan.
+
+---
+
+## The design pack
+
+| Doc | Layer | Status |
+|---|---|---|
+| [01 — Brainstorm & Requirements](docs/plans/01-brainstorm.md) | What the product is; v1 vs v2 scope | LOCKED |
+| [02 — Tech Stack](docs/plans/02-tech-stack.md) | Runtime, framework, language, validation, auth, testing | LOCKED |
+| [03 — Data Model](docs/plans/03-data-model.md) | The 8 tables, constraints, indexes, day resolution, scoring | LOCKED |
+| [04 — Router Layer](docs/plans/04-router-layer.md) | The 9-endpoint v1 HTTP surface | LOCKED |
+| [05 — Validators](docs/plans/05-validators.md) | Zod boundary schemas per route | LOCKED |
+| [06 — Controllers](docs/plans/06-controllers.md) | Orchestration + HTTP status mapping | LOCKED |
+| [07 — Service Layer](docs/plans/07-services.md) | Business logic, transactions, scoring math, nightly sweep | LOCKED |
+| [08 — Repository Layer](docs/plans/08-repository.md) | Every SQL query, per table | LOCKED |
+| [09 — Implementation Plan](docs/plans/09-implementation-plan.md) | Phase-wise build sequence + exit tests | ACTIVE |
+
+Request chain, top to bottom: **router → validator → controller → service → repository → database.**
+
+---
 
 ## Stack
-- **Backend:** Node + Express, SQLite (built-in `node:sqlite`), JWT auth (`jsonwebtoken` + `bcryptjs`), `node-cron` for the daily rollover, `zod` validation.
-- **Frontend:** React + Vite + Tailwind (Phase 5).
+
+- **Backend:** Node + Express (ESM, plain JavaScript), **PostgreSQL** via raw `pg` with hand-written SQL (no query builder), `zod` validation at the boundary, JWT (`jsonwebtoken`) + `bcrypt`, `node-cron` for the nightly rollover.
+- **Frontend:** React + Vite + Tailwind (built last, against the tested API).
+- **Testing:** Jest + Supertest.
 - **API:** versioned under `/api/v1`.
 
 ## Requirements
-- **Node ≥ 22.5** (for built-in `node:sqlite`).
+
+- **Node ≥ 20**
+- **PostgreSQL ≥ 15**
 
 ## Setup
+
 ```bash
 npm run install:all          # root + server + web deps
-cp .env.example .env         # then set JWT_SECRET
+cp .env.example .env         # set DATABASE_URL and JWT_SECRET
+npm run db:migrate           # create the schema
+npm run db:seed              # seed the standard_90 ruleset + 5 tracks
 npm run dev                  # backend :5174, frontend :5173
 ```
 
-## How it's built (phases)
-Backend is built and **API-tested in rounds before the frontend starts** (see [`docs/plans/06-phase-wise-plan.md`](docs/plans/06-phase-wise-plan.md)). Legend: ✅ built + test-round passing · 🚧 built, test round pending · ⏳ stub only (file exists, logic not written yet).
+---
 
-### Phase 1 — Scaffold + DB + Auth — ✅ done ([Round 1 report](docs/testing/round_1_report.md), 12/12)
-| File | Role |
-|---|---|
-| [`server/index.js`](server/index.js) | Express bootstrap: middleware, router mounts, `/api/v1/health`, error handler, `app.listen` |
-| [`server/db.js`](server/db.js) | Opens SQLite (WAL + FK on), creates `users` table |
-| [`server/core/config.js`](server/core/config.js) | Typed env config |
-| [`server/core/auth.js`](server/core/auth.js) | `hashPassword`, `verifyPassword`, `signToken`, `verifyToken` |
-| [`server/middleware/auth.js`](server/middleware/auth.js) | `requireAuth` — verifies the JWT, sets `req.user` |
-| [`server/middleware/error.js`](server/middleware/error.js) | Central error handler → uniform `{error, code}` JSON |
-| [`server/routes/auth.js`](server/routes/auth.js) | `register`, `login`, `me` |
+## Build status
 
-### Phase 2 — Tracks + Enrollment — ✅ done ([Round 2 report](docs/testing/round_2_report.md), 12/12)
-| File | Role |
-|---|---|
-| [`server/engine/phases.js`](server/engine/phases.js) | Pure phase/grace math: `phaseForDay`, `graceFor`, `phaseDayRange`, `tasksForTrack` |
-| [`server/routes/tracks.js`](server/routes/tracks.js) | `listTracks` — the 4 track options + phase/grace config |
-| [`server/routes/enrollments.js`](server/routes/enrollments.js) | `enroll` (track/routineMode/restDays validation, cooldown + active-run checks) + `getMyEnrollment` (derived state) |
-| `server/db.js` *(extended)* | Adds `enrollments` + `checkins` tables, incl. the partial-unique "one active run" index |
+The backend is being **rebuilt on the Postgres design** (Docs 03–08). The earlier SQLite implementation is superseded: it was written against a different schema, a different scoring formula, and a synchronous driver, so it is being replaced rather than migrated.
 
-### Phase 3 — Check-ins + Rollover engine + Scheduler — ✅ done ([Round 3 report](docs/testing/round_3_report.md), 35/35: 9 HTTP + 26 engine)
-| File | Role |
-|---|---|
-| [`server/routes/checkins.js`](server/routes/checkins.js) | `submitCheckin` (upsert + per-task grace + elimination), `getCheckins` |
-| [`server/services/rollover.js`](server/services/rollover.js) | `runRollover` / `processEnrollment` — the nightly state machine (auto-off/rest, per-task elimination, streak, completion, idempotent + catch-up) |
-| [`server/workers/scheduler.js`](server/workers/scheduler.js) | `node-cron` job → `runRollover` |
-| `server/core/time.js` *(extended)* | `dayNumber`, `isRestDay`, `dayIsCompliant` — the daily-loop helpers |
+Phases per [Doc 09](docs/plans/09-implementation-plan.md):
 
-### Phase 4 — Scoring + Leaderboard — ✅ done ([Round 4 report](docs/testing/round_4_report.md), 14/14: 8 HTTP + 6 scoring unit)
-| File | Role |
-|---|---|
-| [`server/services/scoring.js`](server/services/scoring.js) | `standingForRun`, `complianceRate`, `compliantDays` — current-run standing (compliance% ×1 + phase ×8 + streak ×1.5) |
-| [`server/routes/leaderboard.js`](server/routes/leaderboard.js) | `getLeaderboard` — per-track ranking, compute-on-read, eliminated runs frozen |
-| `server/routes/enrollments.js` *(extended)* | `enrollmentState` now fills `complianceRate` + `standing` via `scoring.js` |
+| Phase | Scope | Status |
+|---|---|---|
+| **P0** | Foundation — `db.js`, config, auth helpers, middleware, `schema.sql`, `seed.sql`, pure `scoring.js` | not started |
+| **P1** | Auth — register + login, JWT, `requireAuth` | not started |
+| **P2** | Tracks + Enrollment — rest-weekday expansion, atomic enrollment write | not started |
+| **P3** | Check-ins — the resolution machine, day-status collapse, elimination | not started |
+| **P4** | Dashboard + Leaderboard — one shared ranking implementation | not started |
+| **P5** | Nightly no-show job — the scheduled sweep | not started |
+| **P6** | Integration rounds + invariant hardening | not started |
+| **P7** | Frontend — responsive React app against the tested API | not started |
 
-### Phase 5 — Frontend (React) — ⏳ stub only
-| File | Role (planned) |
-|---|---|
-| `web/src/main.jsx`, `App.jsx`, `index.css` | Mount, router + guards, theme |
-| `web/src/lib/{api,constants,utils}.js` | API client, constants, helpers |
-| `web/src/context/AuthContext.jsx` | JWT + current user |
-| `web/src/pages/{Login,Register,Enroll,Dashboard,Leaderboard}.jsx` | The 5 pages |
-| `web/src/components/{Nav,PhaseProgress,CheckInWidget,LeaderboardTable}.jsx` + `components/ui/*` | Shared components + UI primitives |
+Each of P1–P5 is a **vertical slice** (repository → service → controller → validator → route) that can be hit with Supertest before the next one starts.
 
-### Phase 6 — Deploy + Mobile (optional, post-web) — ⏳ not started
-No files yet — see [`01-architecture-decisions.md §5`](docs/plans/01-architecture-decisions.md).
+---
 
-## Project structure
-See [`docs/plans/07-project-structure.md`](docs/plans/07-project-structure.md). In short: `server/` (Express API), `web/` (React app), `docs/plans/` (the full plan pack).
+## The API surface (v1)
+
+| Resource | Method | Path | Auth |
+|---|---|---|---|
+| Auth | POST | `/api/v1/auth/register` | public |
+| Auth | POST | `/api/v1/auth/login` | public |
+| Tracks | GET | `/api/v1/tracks` | public |
+| Tracks | GET | `/api/v1/tracks/:name` | public |
+| Enrollments | POST | `/api/v1/enrollments` | protected |
+| Enrollments | GET | `/api/v1/enrollments/me` | protected |
+| Check-ins | POST | `/api/v1/checkins` | protected |
+| Dashboard | GET | `/api/v1/dashboard` | protected |
+| Leaderboard | GET | `/api/v1/leaderboard/:track` | protected |
+
+---
+
+## The invariant
+
+**Cheat-day accounting per phase must never be wrong.** If the app ever eliminates someone still within their allowance, or lets someone past it, the whole game loses meaning. Every design decision in the pack — the `UNIQUE(enrollment_id, day_number)` constraint, the derive-everything stance, the all-or-nothing transactions, the nightly sweep — exists to protect it.
 
 ## Scope
-v1 vs future is documented in [`docs/plans/SCOPE-v1-vs-future.md`](docs/plans/SCOPE-v1-vs-future.md). Deferred (with clear upgrade paths): weekend contest, proof upload, cohorts, extra tracks, multiple durations, Postgres, rate limiting, mobile wrapper.
+
+v1 vs v2 is documented in [Doc 01](docs/plans/01-brainstorm.md). Deferred with clear upgrade paths: two-track pairs, premium + fixed-roster cohort contests, history/calendar view, other-player profiles, email verification + password reset, push notifications, per-user timezones, and a badge/designation system.
