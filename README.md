@@ -28,8 +28,8 @@ Request chain, top to bottom: **router → validator → controller → service 
 
 ## Stack
 
-- **Backend:** Node + Express (ESM, plain JavaScript), **PostgreSQL** via raw `pg` with hand-written SQL (no query builder), `zod` validation at the boundary, JWT (`jsonwebtoken`) + `bcrypt`, `node-cron` for the nightly rollover.
-- **Frontend:** React + Vite + Tailwind (built last, against the tested API).
+- **Backend:** Node + Express (ESM, plain JavaScript), **PostgreSQL** via raw `pg` with hand-written SQL (no query builder), `zod` validation at the boundary, JWT (`jsonwebtoken`) + `bcryptjs`, `node-cron` for the nightly rollover.
+- **Frontend:** React + Vite + Tailwind — not built yet; Phase 7 builds it against the tested API.
 - **Testing:** Jest + Supertest.
 - **API:** versioned under `/api/v1`.
 
@@ -41,25 +41,39 @@ Request chain, top to bottom: **router → validator → controller → service 
 ## Setup
 
 ```bash
-npm run install:all          # root + server + web deps
-cp .env.example .env         # set DATABASE_URL and JWT_SECRET
-npm run db:migrate           # create the schema
-npm run db:seed              # seed the standard_90 ruleset + 5 tracks
-npm run dev                  # backend :5174, frontend :5173
+npm run install:all                  # root + server deps
+cp .env.example server/.env          # then set DATABASE_URL and JWT_SECRET
+createdb execution_camp              # or: psql -U postgres -c "CREATE DATABASE execution_camp;"
+npm run db:migrate                   # create the 8 tables + indexes
+npm run db:seed                      # standard_90 ruleset, 9 phase rules, 5 tracks
+npm run dev                          # API on :5174
+npm test                             # 39 tests
+```
+
+`npm run db:reset` drops, re-migrates and re-seeds — handy while iterating on
+the DDL, and refused when `NODE_ENV=production`. **It destroys all data.**
+`db:migrate` and `db:seed` are safe to re-run on their own: migrate reports
+that the schema already exists and stops, and the seed is idempotent.
+
+Check it came up:
+
+```bash
+curl http://localhost:5174/api/v1/health
+# {"status":"ok","env":"development"}
 ```
 
 ---
 
 ## Build status
 
-The backend is being **rebuilt on the Postgres design** (Docs 03–08). The earlier SQLite implementation is superseded: it was written against a different schema, a different scoring formula, and a synchronous driver, so it is being replaced rather than migrated.
+The backend is being **rebuilt on the Postgres design** (Docs 03–08), one vertical slice per phase. The earlier SQLite implementation was written against a different schema, a different scoring formula and a synchronous driver, so it is replaced rather than migrated — it is preserved unchanged on the [`legacy/sqlite`](../../tree/legacy/sqlite) branch as a reference archive.
 
 Phases per [Doc 09](docs/plans/09-implementation-plan.md):
 
 | Phase | Scope | Status |
 |---|---|---|
-| **P0** | Foundation — `db.js`, config, auth helpers, middleware, `schema.sql`, `seed.sql`, pure `scoring.js` | not started |
-| **P1** | Auth — register + login, JWT, `requireAuth` | not started |
+| **P0** | Foundation — 8-table schema, seed, pure scoring math, pg pool, config, auth helpers, middleware | ✅ **done** |
+| **P1** | Auth — register + login, JWT, `requireAuth` | ▶ **in progress** |
 | **P2** | Tracks + Enrollment — rest-weekday expansion, atomic enrollment write | not started |
 | **P3** | Check-ins — the resolution machine, day-status collapse, elimination | not started |
 | **P4** | Dashboard + Leaderboard — one shared ranking implementation | not started |
@@ -68,6 +82,47 @@ Phases per [Doc 09](docs/plans/09-implementation-plan.md):
 | **P7** | Frontend — responsive React app against the tested API | not started |
 
 Each of P1–P5 is a **vertical slice** (repository → service → controller → validator → route) that can be hit with Supertest before the next one starts.
+
+### What exists today
+
+```
+server/
+├─ db.js                    the shared pg pool
+├─ index.js                 Express bootstrap + /health
+├─ core/
+│  ├─ config.js             every env var, read in one place
+│  └─ auth.js               bcrypt (10 rounds) + JWT ({ user_id } only)
+├─ middleware/
+│  ├─ auth.js               requireAuth → req.userId
+│  └─ error.js              404 + central error handler
+├─ db/
+│  ├─ schema.sql            8 tables, 5 named indexes, every CHECK
+│  ├─ seed.sql              15 reference rows, idempotent
+│  ├─ migrate.js            applies schema.sql in one transaction
+│  └─ seed.js               applies seed.sql, verifies the row counts
+├─ services/
+│  └─ scoring.js            the four pure functions
+└─ tests/                   39 tests
+```
+
+Empty and filled per phase: `repositories/`, `controllers/`, `validators/`,
+`routes/`, `workers/`.
+
+### The scoring math
+
+Four pure functions — no database access, no async. The caller fetches, they
+calculate. That keeps them unit-testable without a mock, and lets the
+leaderboard score a whole field from **one** query instead of one per player.
+
+| function | answers |
+|---|---|
+| `computeStreak` | current streak, best streak (= the score), and the first day that best was reached |
+| `resolvePhase` | which phase a given day falls in, and that phase's cheat allowance |
+| `countOffsInWindow` | how many `off` days fall inside a phase window |
+| `rankPlayers` | leaderboard order — score, then fewer cheats, then who got there in fewer days |
+
+`resolvePhase` walks phases cumulatively rather than assuming ten-day phases,
+so the same code serves `standard_90` and any future variable-length ruleset.
 
 ---
 

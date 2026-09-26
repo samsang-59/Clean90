@@ -51,6 +51,14 @@ async function main() {
 
 main()
   .catch((err) => {
+    // 42P07 = duplicate_table. Almost always means "already migrated", so say
+    // that rather than leaving the reader with a raw Postgres error.
+    if (err.code === '42P07') {
+      console.error('[migrate] the schema is already applied — nothing to do.');
+      console.error('[migrate] to rebuild it from empty (DESTROYS ALL DATA): npm run db:reset');
+      process.exitCode = 1;
+      return;
+    }
     console.error('[migrate] FAILED:', err.message);
     process.exitCode = 1;
   })
