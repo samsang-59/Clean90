@@ -47,7 +47,7 @@ createdb execution_camp              # or: psql -U postgres -c "CREATE DATABASE 
 npm run db:migrate                   # create the 8 tables + indexes
 npm run db:seed                      # standard_90 ruleset, 9 phase rules, 5 tracks
 npm run dev                          # API on :5174
-npm test                             # 39 tests
+npm test                             # 72 tests
 ```
 
 `npm run db:reset` drops, re-migrates and re-seeds — handy while iterating on
@@ -73,8 +73,8 @@ Phases per [Doc 09](docs/plans/09-implementation-plan.md):
 | Phase | Scope | Status |
 |---|---|---|
 | **P0** | Foundation — 8-table schema, seed, pure scoring math, pg pool, config, auth helpers, middleware | ✅ **done** |
-| **P1** | Auth — register + login, JWT, `requireAuth` | ▶ **in progress** |
-| **P2** | Tracks + Enrollment — rest-weekday expansion, atomic enrollment write | not started |
+| **P1** | Auth — register + login, JWT, `requireAuth` | ✅ **done** |
+| **P2** | Tracks + Enrollment — rest-weekday expansion, atomic enrollment write | ▶ next |
 | **P3** | Check-ins — the resolution machine, day-status collapse, elimination | not started |
 | **P4** | Dashboard + Leaderboard — one shared ranking implementation | not started |
 | **P5** | Nightly no-show job — the scheduled sweep | not started |
@@ -102,7 +102,7 @@ server/
 │  └─ seed.js               applies seed.sql, verifies the row counts
 ├─ services/
 │  └─ scoring.js            the four pure functions
-└─ tests/                   39 tests
+└─ tests/                   72 tests
 ```
 
 Empty and filled per phase: `repositories/`, `controllers/`, `validators/`,
