@@ -6,9 +6,10 @@ import cors from 'cors';
 import { config } from './core/config.js';
 import { verifyConnection } from './db.js';
 import { notFound, errorHandler } from './middleware/error.js';
+import { register } from './services/authService.js';
 
 // --- Routers are mounted here as each phase lands ---
-// import authRouter from './routes/auth.js';                 // P1
+import authRouter from './routes/auth.js';                    // P1
 // import tracksRouter from './routes/tracks.js';             // P2
 // import enrollmentsRouter from './routes/enrollments.js';   // P2
 // import checkinsRouter from './routes/checkins.js';         // P3
@@ -24,11 +25,12 @@ app.use(express.json());
 // without breaking v1 clients.
 const API = '/api/v1';
 
+
 app.get(`${API}/health`, (req, res) => {
   res.status(200).json({ status: 'ok', env: config.env });
 });
 
-// app.use(`${API}/auth`, authRouter);               // P1
+app.use(`${API}/auth`, authRouter);                  // P1
 // app.use(`${API}/tracks`, tracksRouter);           // P2
 // app.use(`${API}/enrollments`, enrollmentsRouter); // P2
 // app.use(`${API}/checkins`, checkinsRouter);       // P3
